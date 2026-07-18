@@ -1,62 +1,59 @@
-# melonDS Android port
-Android port of [melonDS](https://melonds.kuribo64.net/), a DS and DSi emulator.
+# 🍉 DualMelon (melonDS Android Fork)
 
-[<img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" alt="Get it on Google Play" height="80">](https://play.google.com/store/apps/details?id=me.magnum.melonds&pcampaignid=pcampaignidMKT-Other-global-all-co-prtnr-py-PartBadge-Mar2515-1)[<img src="https://raw.githubusercontent.com/Kunzisoft/Github-badge/main/get-it-on-github.png" alt="Get it on GitHub" height="80">](https://github.com/rafaelvcaetano/melonDS-android/releases/latest)
+DualMelon is a custom, feature-rich fork of [melonDS-android](https://github.com/rafaelvcaetano/melonDS-android) (originally by rafaelvcaetano), which is an Android port of the popular [melonDS](https://melonds.kuribo64.net/) DS and DSi emulator.
 
-|Rom List|Dark Theme|Pocket Physics|Layout Editor|
-|---|---|---|---|
-|![Screenshot 1](./.github/images/screenshot_mobile0.png)|![Screenshot 2](./.github/images/screenshot_mobile1.png)|![Screenshot 3](./.github/images/screenshot_mobile2.png)|![Screenshot 4](./.github/images/screenshot_mobile3.png)|
+---
 
-# Missing Features
-*  Local Multiplayer
-*  DSi SD card support
-*  Customizable button skins
-*  More display filters
+## 🌟 What makes DualMelon different? (Dual-Screen Setup)
+Unlike the official melonDS port where you are forced to fit both DS screens onto a single phone display, **DualMelon allows you to use two separate Android phones as one single Nintendo DS console over a local connection!**
+
+* **Top Screen Mode:** One phone displays only the upper screen of the DS.
+* **Bottom Screen Mode:** The other phone displays only the lower touchscreen of the DS (where you can touch and interact).
+* **Immersive Layout:** Place the two phones together to get a realistic, large dual-screen console experience with no layout compromises.
+
+---
 
 # Performance
-Performance is solid on 64 bit devices with thread rendering and JIT enabled, and should run at full speed on flagship devices. Performance on older devices, specially
-32 bit devices, is very poor due to the lack of JIT support.
+Performance is solid on 64-bit devices with thread rendering and JIT enabled, and it runs at full speed on flagship devices. Performance on older devices, especially 32-bit devices, is limited due to the lack of JIT support.
+
+---
 
 # Integration with third-party frontends
-It's possible to launch melonDS from third part frontends. For that, you will need to have the ROMs you want to launch already scanned by melonDS. Then, you can configure your
-third-party frontend with the following configuration:
-*  Package name: `me.magnum.melonds`
-*  Activity name: `me.magnum.melonds.ui.emulator.EmulatorActivity`
-*  Parameters (choose one):
-    * Intent data (preferred) - a URI of the NDS ROM (ZIP and 7z files are supported). Ensure [read permission is granted](https://developer.android.com/reference/android/content/Intent#FLAG_GRANT_READ_URI_PERMISSION)
-    * `uri` (deprecated) - a string with the [SAF](https://developer.android.com/guide/topics/providers/create-document-provider) URI of the NDS ROM (ZIP and 7z files are supported)
-    * `PATH` (deprecated) - a string with the absolute path to the NDS ROM (ZIP and 7z files are supported)
+You can launch DualMelon from third-party frontends. The ROMs you want to launch must already be scanned by DualMelon. Configure your frontend with:
+*  **Package name:** `com.liprax.dualmelon`
+*  **Activity name:** `me.magnum.melonds.ui.emulator.EmulatorActivity`
+*  **Parameters:**
+    * Intent data (preferred) - a URI of the NDS ROM (ZIP and 7z supported). Ensure read permission is granted.
 
-### Pegasus metadata files
-* [melonds.metadata.txt](./.github/pegasus/melonds.metadata.txt) 
-* [melonds-nightly.metadata.txt](./.github/pegasus/melonds-nightly.metadata.txt) 
-
-### Info regarding save files
-When launching ROMs from third-party frontends, if melonDS hasn't scanned that particular ROM previously, it won't be able to create the save file next to the ROM file if the
-option "Save next to ROM file" is enabled in the settings or the save file directory is not set. Instead, melonDS will create a save file in
-`Android/data/me.magnum.melonds/files/saves`
-
-# Nightly Builds
-
-To have access to the latest changes, you can install nightly builds that you can find [here](https://github.com/rafaelvcaetano/melonDS-android/releases/tag/nightly-release).
-
-Be aware that these builds can contain more bugs than usual and you may need to clear your app data to get it to work properly after updates.
+---
 
 # Building
-To build the project you will need Android SDK, NDK and CMake.
+To build the project locally, you will need the Android SDK, Android NDK, and CMake.
 
 ## Build steps:
-1.  Clone the project, including submodules with:
-    
-    `git clone --recurse-submodules https://github.com/rafaelvcaetano/melonDS-android.git`
-2.  Install the Android SDK, NDK and CMake
-3.  Build with:
-    1.  Unix: `./gradlew :app:assembleGitHubProdDebug`
-    2.  Windows: `gradlew.bat :app:assembleGitHubProdDebug`
-4.  The generated APK can be found at `app/gitHubProd/debug`
+1. Clone the project including all submodules:
+   ```bash
+   git clone --recurse-submodules https://github.com/Liprax/DualMelon.git
+   ```
+2. Open the project in Android Studio or use the command line.
+3. To build a **Release APK** (with signing configured in `local.properties`):
+   * **Windows:** `gradlew.bat assembleGitHubProdRelease`
+   * **Unix:** `./gradlew assembleGitHubProdRelease`
+4. The generated signed APK can be found at:  
+   `app/build/outputs/apk/gitHubProd/release/app-gitHub-prod-release.apk`
 
-If you want to create a release build, you will need to modify your `local.properties` file to include the following fields:  
-*  `MELONDS_KEYSTORE=<path_to_your_keystore>`
-*  `MELONDS_KEYSTORE_PASSWORD=<keystore_password>`
-*  `MELONDS_KEY_ALIAS=<name_of_your_key_alias>`
-*  `MELONDS_KEY_PASSWORD=<key_alias_password>`
+### Signing Configuration (for Release builds):
+To build a signed release, create/modify a `local.properties` file in the root directory and add:
+```properties
+MELONDS_KEYSTORE=<path_to_your_keystore.jks>
+MELONDS_KEYSTORE_PASSWORD=<keystore_password>
+MELONDS_KEY_ALIAS=<key_alias>
+MELONDS_KEY_PASSWORD=<key_password>
+```
+
+---
+
+## ⚖️ License & Attribution
+* **Original Project:** [melonDS Android Port](https://github.com/rafaelvcaetano/melonDS-android) by rafaelvcaetano.
+* **Core Emulator:** [melonDS](https://melonds.kuribo64.net/) by Arresim.
+* **License:** This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)**. You can find the full license text in the `LICENSE` file. All modifications made for DualMelon are open-source under the same license terms.
