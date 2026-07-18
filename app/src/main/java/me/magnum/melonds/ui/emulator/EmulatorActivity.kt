@@ -103,6 +103,13 @@ import me.magnum.melonds.ui.emulator.ui.PendingSubmissionsDialog
 import me.magnum.melonds.ui.layouteditor.model.LayoutTarget
 import me.magnum.melonds.ui.settings.SettingsActivity
 import me.magnum.melonds.ui.theme.MelonTheme
+import me.magnum.melonds.domain.model.DualDeviceMode
+import me.magnum.melonds.domain.model.DualDeviceDisplayMode
+import me.magnum.melonds.network.DualDeviceManager
+import android.widget.Spinner
+import android.widget.ArrayAdapter
+import android.widget.Button
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.text.SimpleDateFormat
 import javax.inject.Inject
 
@@ -190,6 +197,7 @@ class EmulatorActivity : AppCompatActivity() {
     private lateinit var choreographerFrameRenderer: ChoreographerFrameRenderer
     private lateinit var mainScreenRenderer: DSRenderer
     private lateinit var melonTouchHandler: MelonTouchHandler
+    private var dualDeviceManager: DualDeviceManager? = null
     private lateinit var nativeInputListener: INativeInputListener
     private val frontendInputHandler = object : FrontendInputHandler() {
         var fastForwardEnabled = false
@@ -443,9 +451,80 @@ class EmulatorActivity : AppCompatActivity() {
         }
         lifecycleScope.launch {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                viewModel.runtimeRendererConfiguration.collectLatest {
-                    mainScreenRenderer.updateRendererConfiguration(it)
-                    presentation?.updateRendererConfiguration(it)
+                viewModel.runtimeRendererConfiguration.collectLatest { config ->
+                    if (config != null) {
+                        if (dualDeviceManager == null && config.dualDeviceMode != DualDeviceMode.OFF) {
+                            dualDeviceManager = DualDeviceManager(
+                                mode = config.dualDeviceMode,
+                                onFrameReceived = { frame ->
+                                    mainScreenRenderer.updateClientFrame(frame)
+                                },
+                                onConnectionStateChanged = { isConnected ->
+                                    val status = if (isConnected) "Connected to Dual Device!" else "Disconnected from Dual Device"
+                                    Toast.makeText(this@EmulatorActivity, status, Toast.LENGTH_SHORT).show()
+                                }
+                            )
+                            dualDeviceManager?.start()
+                            mainScreenRenderer.setDualDeviceManager(dualDeviceManager)
+                            melonTouchHandler.setDualDeviceManager(dualDeviceManager, config.dualDeviceMode)
+                            
+                            if (config.dualDeviceMode == DualDeviceMode.SECONDARY) {
+                                binding.viewLayoutControls.isForceHidden = true
+                                binding.surfaceMain.setOnTouchListener { view, event ->
+                                    val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this@EmulatorActivity)
+                                    val displayMode = prefs.getString("dual_device_display_mode", "FIT_CENTER") ?: "FIT_CENTER"
+
+                                    val screenWidth = view.width.toFloat()
+                                    val screenHeight = view.height.toFloat()
+                                    
+                                    val drawWidth: Float
+                                    val drawHeight: Float
+                                    val startX: Float
+                                    val startY: Float
+
+                                    if (displayMode == "STRETCH") {
+                                        drawWidth = screenWidth
+                                        drawHeight = screenHeight
+                                        startX = 0f
+                                        startY = 0f
+                                    } else { // FIT_CENTER
+                                        val screenAspect = screenWidth / screenHeight
+                                        val frameAspect = 256f / 192f
+                                        
+                                        if (screenAspect > frameAspect) {
+                                            drawHeight = screenHeight
+                                            drawWidth = screenHeight * frameAspect
+                                        } else {
+                                            drawWidth = screenWidth
+                                            drawHeight = screenWidth / frameAspect
+                                        }
+                                        
+                                        startX = (screenWidth - drawWidth) / 2f
+                                        startY = (screenHeight - drawHeight) / 2f
+                                    }
+                                    
+                                    val touchX = event.x - startX
+                                    val touchY = event.y - startY
+                                    
+                                    when (event.actionMasked) {
+                                        MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                                            if (touchX >= 0 && touchX <= drawWidth && touchY >= 0 && touchY <= drawHeight) {
+                                                val dsX = (touchX / drawWidth) * 256f
+                                                val dsY = (touchY / drawHeight) * 192f
+                                                dualDeviceManager?.sendTouch(dsX.toInt(), dsY.toInt())
+                                            }
+                                        }
+                                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                            dualDeviceManager?.sendRelease()
+                                        }
+                                    }
+                                    true
+                                }
+                            }
+                        }
+                        mainScreenRenderer.updateRendererConfiguration(config)
+                        presentation?.updateRendererConfiguration(config)
+                    }
                 }
             }
         }
@@ -517,6 +596,12 @@ class EmulatorActivity : AppCompatActivity() {
                             activeOverlays.addActiveOverlay(EmulatorOverlay.ACHIEVEMENTS_DIALOG)
                             showAchievementList.value = true
                         }
+                        EmulatorUiEvent.ShowDualDeviceSettings -> {
+                            val settingsIntent = Intent(this@EmulatorActivity, SettingsActivity::class.java).apply {
+                                putExtra(SettingsActivity.KEY_ENTRY_POINT, SettingsActivity.DUAL_DEVICE_ENTRY_POINT)
+                            }
+                            settingsLauncher.launch(settingsIntent)
+                        }
                         EmulatorUiEvent.ShowPendingSubmissionsDialog -> {
                             activeOverlays.addActiveOverlay(EmulatorOverlay.PENDING_SUBMISSION_CONFIRM_EXIT)
                             showPendingSubmissionsDialog.value = true
@@ -559,7 +644,12 @@ class EmulatorActivity : AppCompatActivity() {
                             setupSustainedPerformanceMode()
                             setupFpsCounter()
                             binding.textLoading.isGone = true
-                            binding.viewLayoutControls.isVisible = true
+                            if (viewModel.runtimeRendererConfiguration.value?.dualDeviceMode != DualDeviceMode.SECONDARY) {
+                                binding.viewLayoutControls.isForceHidden = false
+                                binding.viewLayoutControls.isVisible = true
+                            } else {
+                                binding.viewLayoutControls.isForceHidden = true
+                            }
                             backPressedCallback.isEnabled = true
                         }
                         is EmulatorState.RomLoadError -> {
@@ -611,6 +701,8 @@ class EmulatorActivity : AppCompatActivity() {
             }
         }
     }
+
+
 
     override fun onStart() {
         super.onStart()
@@ -772,6 +864,8 @@ class EmulatorActivity : AppCompatActivity() {
 
     private fun setupSoftInput(layoutConfiguration: RuntimeInputLayoutConfiguration?) {
         if (layoutConfiguration != null) {
+            val isSecondary = viewModel.runtimeRendererConfiguration.value?.dualDeviceMode == DualDeviceMode.SECONDARY
+            binding.viewLayoutControls.isForceHidden = isSecondary
             setLayoutOrientation(layoutConfiguration.layoutOrientation)
             with(binding.viewLayoutControls) {
                 instantiateLayout(layoutConfiguration, LayoutTarget.MAIN_SCREEN)
@@ -1026,6 +1120,7 @@ class EmulatorActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        dualDeviceManager?.stop()
         frameRenderCoordinator.stop()
         presentation?.dismiss()
     }

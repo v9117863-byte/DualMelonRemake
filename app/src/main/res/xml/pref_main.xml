@@ -54,4 +54,10 @@
             android:summary="@string/cheats_summary"
             app:icon="@drawable/ic_cheat"
             android:fragment="me.magnum.melonds.ui.settings.fragments.CheatsPreferencesFragment" />
-</PreferenceScreen>
+
+    <Preference
+            android:title="Dual Device"
+            android:summary="Split top and bottom screens between two devices"
+            app:icon="@drawable/ic_settings"
+            android:fragment="me.magnum.melonds.ui.settings.fragments.DualDevicePreferencesFragment" />
+    </PreferenceScreen>

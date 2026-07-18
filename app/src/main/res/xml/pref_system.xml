@@ -22,6 +22,8 @@
             app:iconSpaceReserved="false"
             android:defaultValue="true" />
 
+
+
     <Preference
             android:key="backup_internal_layout"
             android:title="@string/backup_internal_layout"

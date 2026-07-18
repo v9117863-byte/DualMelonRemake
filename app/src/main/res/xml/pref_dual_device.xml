@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    
+    <ListPreference
+        android:key="dual_device_mode"
+        android:title="Dual Device Mode"
+        android:summary="Split top and bottom screens between two devices over Wi-Fi"
+        android:entries="@array/dual_device_mode_entries"
+        android:entryValues="@array/dual_device_mode_values"
+        android:defaultValue="OFF" />
+
+    <ListPreference
+        android:key="dual_device_display_mode"
+        android:title="Display Mode (Secondary Device)"
+        android:summary="Choose how the secondary screen fits the display"
+        android:entries="@array/dual_device_display_mode_entries"
+        android:entryValues="@array/dual_device_display_mode_values"
+        android:defaultValue="FIT_CENTER" />
+
+    <Preference
+        android:key="dual_device_test_connection"
+        android:title="Test Connection"
+        android:summary="Click to test connection with the other device based on the selected mode"
+        app:icon="@drawable/ic_link" />
+
+    <SwitchPreference
+        android:key="enable_turbo_mode"
+        android:title="@string/enable_turbo_mode"
+        android:summary="@string/enable_turbo_mode_summary"
+        app:iconSpaceReserved="false"
+        android:defaultValue="false" />
+
+</PreferenceScreen>

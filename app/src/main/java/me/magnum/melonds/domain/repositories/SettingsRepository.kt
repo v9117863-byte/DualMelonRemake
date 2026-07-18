@@ -30,6 +30,7 @@ interface SettingsRepository {
     fun getDsiBiosDirectory(): Uri?
     fun showBootScreen(): Boolean
     fun isJitEnabled(): Boolean
+    fun isTurboModeEnabled(): Boolean
 
     fun getVideoRenderer(): Flow<VideoRenderer>
     fun getVideoInternalResolutionScaling(): Flow<Int>
@@ -83,4 +84,12 @@ interface SettingsRepository {
     fun setSelectedLayoutId(layoutId: UUID)
 
     fun observeRenderConfiguration(): Flow<RendererConfiguration>
+
+    fun getDualDeviceMode(): DualDeviceMode
+    fun setDualDeviceMode(mode: DualDeviceMode)
+    fun observeDualDeviceMode(): Flow<DualDeviceMode>
+
+    fun getDualDeviceDisplayMode(): DualDeviceDisplayMode
+    fun setDualDeviceDisplayMode(mode: DualDeviceDisplayMode)
+    fun observeDualDeviceDisplayMode(): Flow<DualDeviceDisplayMode>
 }

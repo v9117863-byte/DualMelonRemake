@@ -40,10 +40,13 @@ import me.magnum.melonds.common.romprocessors.RomFileProcessorFactory
 import me.magnum.melonds.common.runtime.ScreenshotFrameBufferProvider
 import me.magnum.melonds.domain.model.Cheat
 import me.magnum.melonds.domain.model.ConsoleType
+import me.magnum.melonds.domain.model.DualDeviceMode
+import me.magnum.melonds.domain.model.DualDeviceDisplayMode
 import me.magnum.melonds.domain.model.FpsCounterPosition
 import me.magnum.melonds.domain.model.RomInfo
 import me.magnum.melonds.domain.model.RuntimeBackground
 import me.magnum.melonds.domain.model.SaveStateSlot
+import kotlinx.coroutines.withContext
 import me.magnum.melonds.domain.model.emulator.EmulatorEvent
 import me.magnum.melonds.domain.model.emulator.EmulatorSessionUpdateAction
 import me.magnum.melonds.domain.model.emulator.FirmwareLaunchResult
@@ -449,6 +452,7 @@ class EmulatorViewModel @Inject constructor(
                         }
                     }
                     RomPauseMenuOption.VIEW_ACHIEVEMENTS -> _uiEvent.tryEmit(EmulatorUiEvent.ShowAchievementList)
+                    RomPauseMenuOption.DUAL_DEVICE -> _uiEvent.tryEmit(EmulatorUiEvent.ShowDualDeviceSettings)
                     RomPauseMenuOption.RESET -> resetEmulator()
                     RomPauseMenuOption.EXIT -> exitEmulator(force = false)
                 }
@@ -456,6 +460,7 @@ class EmulatorViewModel @Inject constructor(
             is FirmwarePauseMenuOption -> {
                 when (option) {
                     FirmwarePauseMenuOption.SETTINGS -> _uiEvent.tryEmit(EmulatorUiEvent.OpenScreen.SettingsScreen)
+                    FirmwarePauseMenuOption.DUAL_DEVICE -> _uiEvent.tryEmit(EmulatorUiEvent.ShowDualDeviceSettings)
                     FirmwarePauseMenuOption.RESET -> resetEmulator()
                     FirmwarePauseMenuOption.EXIT -> {
                         emulatorManager.stopEmulator()
@@ -731,8 +736,17 @@ class EmulatorViewModel @Inject constructor(
 
     private fun startObservingRendererConfiguration() {
         sessionCoroutineScope.launch {
-            settingsRepository.observeRenderConfiguration().collectLatest {
-                _runtimeRendererConfiguration.value = RuntimeRendererConfiguration(it.videoFiltering, it.resolutionScaling)
+            combine(
+                settingsRepository.observeRenderConfiguration(),
+                settingsRepository.observeDualDeviceMode(),
+            ) { renderConfiguration, dualDeviceMode ->
+                RuntimeRendererConfiguration(
+                    videoFiltering = renderConfiguration.videoFiltering,
+                    resolutionScaling = renderConfiguration.resolutionScaling,
+                    dualDeviceMode = dualDeviceMode,
+                )
+            }.collectLatest {
+                _runtimeRendererConfiguration.value = it
             }
         }
     }
@@ -781,6 +795,104 @@ class EmulatorViewModel @Inject constructor(
 
     fun getFpsCounterPosition(): FpsCounterPosition {
         return settingsRepository.getFpsCounterPosition()
+    }
+
+    fun getDualDeviceMode() = settingsRepository.getDualDeviceMode()
+    fun setDualDeviceMode(mode: DualDeviceMode) {
+        settingsRepository.setDualDeviceMode(mode)
+        onSettingsChanged()
+    }
+
+    fun getDualDeviceDisplayMode() = settingsRepository.getDualDeviceDisplayMode()
+    fun setDualDeviceDisplayMode(mode: DualDeviceDisplayMode) {
+        settingsRepository.setDualDeviceDisplayMode(mode)
+        onSettingsChanged()
+    }
+
+    fun testDualDeviceConnection(onResult: (String) -> Unit) {
+        val mode = getDualDeviceMode()
+        if (mode == DualDeviceMode.OFF) {
+            onResult("Please select MAIN or SECONDARY mode first.")
+            return
+        }
+
+        sessionCoroutineScope.launch(Dispatchers.IO) {
+            if (mode == DualDeviceMode.MAIN) {
+                testAsServer(onResult)
+            } else {
+                testAsClient(onResult)
+            }
+        }
+    }
+
+    private suspend fun testAsServer(onResult: (String) -> Unit) {
+        withContext(Dispatchers.Main) { onResult("MAIN: Listening for secondary device...") }
+        var socket: java.net.DatagramSocket? = null
+        try {
+            socket = java.net.DatagramSocket(12348)
+            socket.soTimeout = 10000 // 10 seconds timeout
+            val buffer = ByteArray(1024)
+            val packet = java.net.DatagramPacket(buffer, buffer.size)
+
+            socket.receive(packet)
+            val msg = String(packet.data, 0, packet.length)
+
+            if (msg == "MELONDS_TEST_PING") {
+                val response = "MELONDS_TEST_PONG".toByteArray()
+                socket.send(java.net.DatagramPacket(response, response.size, packet.address, packet.port))
+
+                withContext(Dispatchers.Main) {
+                    onResult("Success! Found SECONDARY device at ${packet.address.hostAddress}")
+                }
+            }
+        } catch (e: java.net.SocketTimeoutException) {
+            withContext(Dispatchers.Main) {
+                onResult("Timeout: No secondary device found.")
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            withContext(Dispatchers.Main) {
+                onResult("Error: ${e.message}")
+            }
+        } finally {
+            socket?.close()
+        }
+    }
+
+    private suspend fun testAsClient(onResult: (String) -> Unit) {
+        withContext(Dispatchers.Main) { onResult("SECONDARY: Searching for main device...") }
+        var socket: java.net.DatagramSocket? = null
+        try {
+            socket = java.net.DatagramSocket()
+            socket.broadcast = true
+            socket.soTimeout = 5000 // 5 seconds timeout
+
+            val ping = "MELONDS_TEST_PING".toByteArray()
+            val packet = java.net.DatagramPacket(ping, ping.size, java.net.InetAddress.getByName("255.255.255.255"), 12348)
+            socket.send(packet)
+
+            val buffer = ByteArray(1024)
+            val responsePacket = java.net.DatagramPacket(buffer, buffer.size)
+            socket.receive(responsePacket)
+
+            val msg = String(responsePacket.data, 0, responsePacket.length)
+            if (msg == "MELONDS_TEST_PONG") {
+                withContext(Dispatchers.Main) {
+                    onResult("Success! Found MAIN device at ${responsePacket.address.hostAddress}")
+                }
+            }
+        } catch (e: java.net.SocketTimeoutException) {
+            withContext(Dispatchers.Main) {
+                onResult("Timeout: No main device found.")
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            withContext(Dispatchers.Main) {
+                onResult("Error: ${e.message}")
+            }
+        } finally {
+            socket?.close()
+        }
     }
 
     private suspend fun getRomEnabledCheats(romInfo: RomInfo): List<Cheat> {

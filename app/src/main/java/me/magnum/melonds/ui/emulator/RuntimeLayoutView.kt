@@ -35,6 +35,12 @@ class RuntimeLayoutView(context: Context, attrs: AttributeSet? = null) : LayoutV
     private var areScreensSwapped = false
     private var connectedControllersState: ConnectedControllersState = ConnectedControllersState.NoControllers
 
+    var isForceHidden: Boolean = false
+        set(value) {
+            field = value
+            updateVisibility()
+        }
+
     fun setFrontendInputHandler(frontendInputHandler: FrontendInputHandler) {
         this.frontendInputHandler = frontendInputHandler
         updateInputs()
@@ -173,6 +179,10 @@ class RuntimeLayoutView(context: Context, attrs: AttributeSet? = null) : LayoutV
             }
         }
 
+        if (isForceHidden) {
+            hiddenComponents = LayoutComponent.entries.toList()
+        }
+
         val visibleComponents = LayoutComponent.entries.filter { !hiddenComponents.contains(it) }
 
         hiddenComponents.forEach { component ->
@@ -184,6 +194,12 @@ class RuntimeLayoutView(context: Context, attrs: AttributeSet? = null) : LayoutV
             if (!component.isScreen()) {
                 getLayoutComponentView(component)?.view?.isVisible = true
             }
+        }
+        
+        if (isForceHidden) {
+            this.isVisible = false
+        } else if (currentRuntimeLayout != null) {
+            this.isVisible = true
         }
     }
 }

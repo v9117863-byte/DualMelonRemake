@@ -114,4 +114,23 @@
         <item>rom_dir</item>
         <item>internal_dir</item>
     </string-array>
+<string-array name="dual_device_mode_entries">
+    <item>Off</item>
+    <item>Main Device (Top Screen + Server)</item>
+    <item>Secondary Device (Bottom Screen + Client)</item>
+</string-array>
+<string-array name="dual_device_mode_values">
+    <item>OFF</item>
+    <item>MAIN</item>
+    <item>SECONDARY</item>
+</string-array>
+
+<string-array name="dual_device_display_mode_entries">
+    <item>Fit Center (Keep Aspect Ratio)</item>
+    <item>Stretch (Fill Entire Screen)</item>
+</string-array>
+<string-array name="dual_device_display_mode_values">
+    <item>FIT_CENTER</item>
+    <item>STRETCH</item>
+</string-array>
 </resources>

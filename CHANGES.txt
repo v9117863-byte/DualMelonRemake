@@ -1,0 +1,42 @@
+CHANGES
+=======
+
+This file documents the modifications made to the original melonDS Android project.
+All changes listed below were made by Liprax.
+
+-------------------------------------------------------------------------------
+
+[ADDED] Dual-Screen Wireless Link Support
+------------------------------------------
+A two-device multiplayer screen-sharing system has been implemented:
+- One Android device acts as the HOST and the other as the CLIENT.
+- The HOST device renders the top screen (main game screen) and handles
+  game controls via an on-screen controller.
+- The CLIENT device displays the bottom screen and handles all touch input
+  for the Nintendo DS touchscreen area.
+- Both devices communicate over a local network connection.
+
+-------------------------------------------------------------------------------
+
+[ADDED] Optimization Mode (Turbo Mode)
+----------------------------------------
+A new Turbo Mode has been introduced to improve performance on lower-end devices.
+Note: This mode is still not fully efficient and is under active development.
+
+The following performance improvements are applied when Turbo Mode is enabled,
+all implemented by Liprax:
+
+  - Forced software renderer (VideoRenderer.SOFTWARE) to reduce GPU overhead.
+  - Video filters disabled (VideoFiltering.NONE) to save processing time.
+  - Threaded rendering enabled for better CPU utilization.
+  - Internal resolution scaling locked to 1x for maximum performance.
+  - Audio interpolation disabled (AudioInterpolation.NONE).
+  - Audio bitrate reduced (AudioBitrate.BIT10) to lower audio processing load.
+  - Rewind feature disabled to free up memory and CPU resources.
+  - Fast-forward multiplier set to 2.0x.
+
+-------------------------------------------------------------------------------
+
+Original project: melonDS Android
+Original license: GNU General Public License v3 (GPL-3.0)
+Original repository: https://github.com/melonDS-emu/melonDS-android

@@ -37,6 +37,8 @@ import me.magnum.melonds.domain.model.FirmwareConfiguration
 import me.magnum.melonds.domain.model.FpsCounterPosition
 import me.magnum.melonds.domain.model.MacAddress
 import me.magnum.melonds.domain.model.MicSource
+import me.magnum.melonds.domain.model.DualDeviceMode
+import me.magnum.melonds.domain.model.DualDeviceDisplayMode
 import me.magnum.melonds.domain.model.RendererConfiguration
 import me.magnum.melonds.domain.model.RomIconFiltering
 import me.magnum.melonds.domain.model.SaveStateLocation
@@ -130,6 +132,7 @@ class SharedPreferencesSettingsRepository(
         val useCustomBios = useCustomBios()
         val dsBiosDirUri = getDsBiosDirectory()
         val dsiBiosDirUri = getDsiBiosDirectory()
+        val turboMode = isTurboModeEnabled()
 
         // Ensure all BIOS dirs are set. DSi requires both dirs to be set
         if ((consoleType == ConsoleType.DS && useCustomBios && dsBiosDirUri == null) || (consoleType == ConsoleType.DSi && (dsBiosDirUri == null || dsiBiosDirUri == null)))
@@ -142,6 +145,20 @@ class SharedPreferencesSettingsRepository(
             DocumentFile.fromTreeUri(context, it)
         }
 
+        // Turbo mode overrides: force Software renderer, disable expensive video features,
+        // reduce audio quality, disable rewind and enable fast-forward multiplier
+        val activeRendererConfig = if (turboMode) {
+            renderConfigurationFlow.first().copy(
+                renderer = VideoRenderer.SOFTWARE,
+                videoFiltering = VideoFiltering.NONE,
+                threadedRendering = true,
+                internalResolutionScaling = 1,
+            )
+        } else {
+            renderConfigurationFlow.first()
+        }
+        val activeAudioInterpolation = if (turboMode) AudioInterpolation.NONE else getAudioInterpolation()
+
         return EmulatorConfiguration(
             useCustomBios = useCustomBios(),
             showBootScreen = showBootScreen(),
@@ -153,20 +170,20 @@ class SharedPreferencesSettingsRepository(
             dsiFirmwareUri = dsiDirDocument?.findFile("firmware.bin")?.uri,
             dsiNandUri = dsiDirDocument?.findFile("nand.bin")?.uri,
             internalDirectory = context.filesDir.absolutePath,
-            fastForwardSpeedMultiplier = getFastForwardSpeedMultiplier(),
-            rewindEnabled = isRewindEnabled(),
+            fastForwardSpeedMultiplier = if (turboMode) 2.0f else getFastForwardSpeedMultiplier(),
+            rewindEnabled = if (turboMode) false else isRewindEnabled(),
             rewindPeriodSeconds = getRewindPeriod(),
             rewindWindowSeconds = getRewindWindow(),
             useJit = isJitEnabled(),
             consoleType = consoleType,
             soundEnabled = isSoundEnabled(),
-            audioInterpolation = getAudioInterpolation(),
-            audioBitrate = getAudioBitrate(),
+            audioInterpolation = activeAudioInterpolation,
+            audioBitrate = if (turboMode) AudioBitrate.BIT10 else getAudioBitrate(),
             volume = getVolume(),
             audioLatency = AudioLatency.LOW,
             micSource = getMicSource(),
             firmwareConfiguration = getFirmwareConfiguration(),
-            rendererConfiguration = renderConfigurationFlow.first(),
+            rendererConfiguration = activeRendererConfig,
         )
     }
 
@@ -276,6 +293,10 @@ class SharedPreferencesSettingsRepository(
     override fun isJitEnabled(): Boolean {
         val defaultJitEnabled = Build.SUPPORTED_64_BIT_ABIS.isNotEmpty()
         return preferences.getBoolean("enable_jit", defaultJitEnabled)
+    }
+
+    override fun isTurboModeEnabled(): Boolean {
+        return preferences.getBoolean("enable_turbo_mode", false)
     }
 
     override fun getVideoRenderer(): Flow<VideoRenderer> {
@@ -596,5 +617,43 @@ class SharedPreferencesSettingsRepository(
 
     override fun observeRenderConfiguration(): Flow<RendererConfiguration> {
         return renderConfigurationFlow
+    }
+
+    override fun getDualDeviceMode(): DualDeviceMode {
+        val modeStr = preferences.getString("dual_device_mode", DualDeviceMode.OFF.name) ?: DualDeviceMode.OFF.name
+        return try {
+            enumValueOfIgnoreCase(modeStr)
+        } catch (e: IllegalArgumentException) {
+            DualDeviceMode.OFF
+        }
+    }
+
+    override fun setDualDeviceMode(mode: DualDeviceMode) {
+        preferences.edit {
+            putString("dual_device_mode", mode.name)
+        }
+    }
+
+    override fun observeDualDeviceMode(): Flow<DualDeviceMode> {
+        return getOrCreatePreferenceSharedFlow("dual_device_mode") { getDualDeviceMode() }
+    }
+
+    override fun getDualDeviceDisplayMode(): DualDeviceDisplayMode {
+        val modeStr = preferences.getString("dual_device_display_mode", DualDeviceDisplayMode.FIT_CENTER.name) ?: DualDeviceDisplayMode.FIT_CENTER.name
+        return try {
+            enumValueOfIgnoreCase(modeStr)
+        } catch (e: IllegalArgumentException) {
+            DualDeviceDisplayMode.FIT_CENTER
+        }
+    }
+
+    override fun setDualDeviceDisplayMode(mode: DualDeviceDisplayMode) {
+        preferences.edit {
+            putString("dual_device_display_mode", mode.name)
+        }
+    }
+
+    override fun observeDualDeviceDisplayMode(): Flow<DualDeviceDisplayMode> {
+        return getOrCreatePreferenceSharedFlow("dual_device_display_mode") { getDualDeviceDisplayMode() }
     }
 }

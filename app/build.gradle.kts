@@ -25,7 +25,7 @@ android {
     compileSdk = AppConfig.compileSdkVersion
     ndkVersion = AppConfig.ndkVersion
     defaultConfig {
-        applicationId = "me.magnum.melonds"
+        applicationId = "com.liprax.dualmelon"
         minSdk = AppConfig.minSdkVersion
         targetSdk = AppConfig.targetSdkVersion
         versionCode = AppConfig.versionCode
@@ -52,7 +52,7 @@ android {
             signingConfig = signingConfigs.getByName("release")
         }
         getByName("debug") {
-            applicationIdSuffix = ".dev"
+            // keep base applicationId without suffix for consistent unique package name
         }
     }
 
@@ -75,7 +75,7 @@ android {
         }
         create("nightly") {
             dimension = "build"
-            applicationIdSuffix = ".nightly"
+            // keep base applicationId without suffix for consistent unique package name
             versionNameSuffix = " (NIGHTLY)"
         }
     }

@@ -17,6 +17,8 @@ import me.magnum.melonds.domain.model.render.PresentFrameWrapper
 import me.magnum.melonds.ui.emulator.model.RuntimeRendererConfiguration
 import me.magnum.melonds.ui.emulator.render.EmulatorRenderer
 import me.magnum.melonds.utils.BitmapUtils
+import me.magnum.melonds.domain.model.DualDeviceMode
+import me.magnum.melonds.network.DualDeviceManager
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.roundToInt
@@ -28,6 +30,8 @@ class DSRenderer(private val context: Context) : EmulatorRenderer {
     private var mustUpdateConfiguration = false
     private var isBackgroundPositionDirty = false
     private var isBackgroundLoaded = false
+
+    private var dualDeviceManager: DualDeviceManager? = null
 
     private var backgroundTexture = 0
 
@@ -57,6 +61,21 @@ class DSRenderer(private val context: Context) : EmulatorRenderer {
 
     private var backgroundWidth = 0
     private var backgroundHeight = 0
+
+    private var captureBuffer: ByteBuffer? = null
+    private var captureBitmap: android.graphics.Bitmap? = null
+    private var fboId = -1
+
+    private var clientFrame: android.graphics.Bitmap? = null
+    private var clientFrameTexture = -1
+
+    fun updateClientFrame(bitmap: android.graphics.Bitmap) {
+        this.clientFrame = bitmap
+    }
+
+    fun setDualDeviceManager(manager: DualDeviceManager?) {
+        this.dualDeviceManager = manager
+    }
 
     override fun updateRendererConfiguration(newRendererConfiguration: RuntimeRendererConfiguration?) {
         synchronized(configurationLock) {
@@ -145,16 +164,7 @@ class DSRenderer(private val context: Context) : EmulatorRenderer {
     }
 
     private fun updateScreenCoordinates() {
-        // Indices:
-        // 1                         2
-        //   +-----------------------+ 4
-        //   |                       |
-        //   |                       |
-        //   |                       |
-        //   |                       |
-        // 0 +-----------------------+
-        //   3                         5
-        // Texture is vertically flipped
+        val dualDeviceMode = rendererConfiguration?.dualDeviceMode ?: DualDeviceMode.OFF
 
         // The texture will have 2 empty lines between the screens. Take that into account when computing UVs
         val lineRelativeSize = 1f / (SCREEN_HEIGHT * 2 + 2).toFloat()
@@ -168,23 +178,75 @@ class DSRenderer(private val context: Context) : EmulatorRenderer {
             1f, 0.5f - lineRelativeSize,
         )
 
-        val bottomUvs = floatArrayOf(
-            0f, 1f,
-            0f, 0.5f + lineRelativeSize,
-            1f, 0.5f + lineRelativeSize,
-            0f, 1f,
-            1f, 0.5f + lineRelativeSize,
-            1f, 1f,
-        )
-
-        val (overScreenVertexData, underScreenVertexData) = if (bottomOnTop) {
-            val over = bottomScreenRect?.let { buildScreenVertexData(it, bottomUvs, bottomAlpha) }
-            val under = topScreenRect?.let { buildScreenVertexData(it, topUvs, topAlpha) }
-            over to under
+        val bottomUvs = if (dualDeviceMode == DualDeviceMode.SECONDARY) {
+            floatArrayOf(
+                0f, 1f,
+                0f, 0f,
+                1f, 0f,
+                0f, 1f,
+                1f, 0f,
+                1f, 1f,
+            )
         } else {
-            val over = topScreenRect?.let { buildScreenVertexData(it, topUvs, topAlpha) }
-            val under = bottomScreenRect?.let { buildScreenVertexData(it, bottomUvs, bottomAlpha) }
-            over to under
+            floatArrayOf(
+                0f, 1f,
+                0f, 0.5f + lineRelativeSize,
+                1f, 0.5f + lineRelativeSize,
+                0f, 1f,
+                1f, 0.5f + lineRelativeSize,
+                1f, 1f,
+            )
+        }
+
+        val (overScreenVertexData, underScreenVertexData) = when (dualDeviceMode) {
+            DualDeviceMode.MAIN,
+            DualDeviceMode.SECONDARY -> {
+                val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+                val displayMode = prefs.getString("dual_device_display_mode", "FIT_CENTER") ?: "FIT_CENTER"
+
+                val rectWidth: Float
+                val rectHeight: Float
+                val rectX: Float
+                val rectY: Float
+
+                if (displayMode == "STRETCH") {
+                    rectWidth = width
+                    rectHeight = height
+                    rectX = 0f
+                    rectY = 0f
+                } else { // FIT_CENTER
+                    val screenAspectRatio = width / height
+                    val frameAspectRatio = 256f / 192f
+
+                    if (screenAspectRatio > frameAspectRatio) {
+                        rectHeight = height
+                        rectWidth = height * frameAspectRatio
+                        rectX = (width - rectWidth) / 2f
+                        rectY = 0f
+                    } else {
+                        rectWidth = width
+                        rectHeight = width / frameAspectRatio
+                        rectX = 0f
+                        rectY = (height - rectHeight) / 2f
+                    }
+                }
+                
+                val fullscreenRect = Rect(rectX.toInt(), rectY.toInt(), rectWidth.toInt(), rectHeight.toInt())
+                val uvs = if (dualDeviceMode == DualDeviceMode.MAIN) topUvs else bottomUvs
+                val data = buildScreenVertexData(fullscreenRect, uvs, 1f)
+                data to null
+            }
+            DualDeviceMode.OFF -> {
+                if (bottomOnTop) {
+                    val over = bottomScreenRect?.let { buildScreenVertexData(it, bottomUvs, bottomAlpha) }
+                    val under = topScreenRect?.let { buildScreenVertexData(it, topUvs, topAlpha) }
+                    over to under
+                } else {
+                    val over = topScreenRect?.let { buildScreenVertexData(it, topUvs, topAlpha) }
+                    val under = bottomScreenRect?.let { buildScreenVertexData(it, bottomUvs, bottomAlpha) }
+                    over to under
+                }
+            }
         }
 
         val vertexBufferSize = ((overScreenVertexData?.size ?: 0) + (underScreenVertexData?.size ?: 0)) * Float.SIZE_BYTES
@@ -209,7 +271,6 @@ class DSRenderer(private val context: Context) : EmulatorRenderer {
         val top = screenYToViewportY(rect.y)
         val bottom = screenYToViewportY(rect.y + rect.height)
 
-        // TODO: Apply rotation, like in ExternalScreenRender. Apply to background as well. Rename this class to something more generic
         return floatArrayOf(
             // Position    UVs               Alpha
             left, bottom,  uvs[0], uvs[1],   alpha,
@@ -222,7 +283,6 @@ class DSRenderer(private val context: Context) : EmulatorRenderer {
     }
 
     private fun updateShader() {
-        // Delete previous shader
         screenShader?.delete()
 
         val filtering = rendererConfiguration?.videoFiltering ?: VideoFiltering.NONE
@@ -256,9 +316,60 @@ class DSRenderer(private val context: Context) : EmulatorRenderer {
             return
         }
 
+        if (rendererConfiguration?.dualDeviceMode == DualDeviceMode.MAIN) {
+            captureBottomScreen(presentFrameWrapper.textureId)
+        }
+
         synchronized(backgroundLock) {
             renderBackground()
         }
+
+        if (rendererConfiguration?.dualDeviceMode == DualDeviceMode.SECONDARY && clientFrame != null) {
+            renderClientFrame()
+        } else {
+            screenShader?.let { shader ->
+                GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+                GLES30.glEnable(GLES30.GL_BLEND)
+                GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+
+                GLES30.glBindVertexArray(screensVao)
+                GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, screensVbo)
+
+                shader.use()
+
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, presentFrameWrapper.textureId)
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, shader.textureFiltering)
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, shader.textureFiltering)
+
+                GLES30.glVertexAttribPointer(shader.attribPos, 2, GLES30.GL_FLOAT, false, 5 * Float.SIZE_BYTES, 0)
+                GLES30.glVertexAttribPointer(shader.attribUv, 2, GLES30.GL_FLOAT, false, 5 * Float.SIZE_BYTES, 2 * Float.SIZE_BYTES)
+                GLES30.glVertexAttribPointer(shader.attribAlpha, 1, GLES30.GL_FLOAT, false, 5 * Float.SIZE_BYTES, 4 * Float.SIZE_BYTES)
+                GLES30.glUniform1i(shader.uniformTex, 0)
+                GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, screenIndices)
+
+                GLES30.glBindVertexArray(0)
+                GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+            }
+        }
+    }
+
+    private fun renderClientFrame() {
+        val frame = clientFrame ?: return
+
+        if (clientFrameTexture == -1) {
+            val textures = IntArray(1)
+            GLES30.glGenTextures(1, textures, 0)
+            clientFrameTexture = textures[0]
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, clientFrameTexture)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        }
+
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, clientFrameTexture)
+        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, frame, 0)
 
         screenShader?.let { shader ->
             GLES30.glDisable(GLES30.GL_DEPTH_TEST)
@@ -271,9 +382,7 @@ class DSRenderer(private val context: Context) : EmulatorRenderer {
             shader.use()
 
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, presentFrameWrapper.textureId)
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, shader.textureFiltering)
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, shader.textureFiltering)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, clientFrameTexture)
 
             GLES30.glVertexAttribPointer(shader.attribPos, 2, GLES30.GL_FLOAT, false, 5 * Float.SIZE_BYTES, 0)
             GLES30.glVertexAttribPointer(shader.attribUv, 2, GLES30.GL_FLOAT, false, 5 * Float.SIZE_BYTES, 2 * Float.SIZE_BYTES)
@@ -284,6 +393,36 @@ class DSRenderer(private val context: Context) : EmulatorRenderer {
             GLES30.glBindVertexArray(0)
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
         }
+    }
+
+    private fun captureBottomScreen(textureId: Int) {
+        val width = 256
+        val height = 192
+
+        if (captureBuffer == null) {
+            captureBuffer = ByteBuffer.allocateDirect(width * height * 4)
+        }
+        if (captureBitmap == null) {
+            captureBitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+        }
+        if (fboId == -1) {
+            val fbos = IntArray(1)
+            GLES30.glGenFramebuffers(1, fbos, 0)
+            fboId = fbos[0]
+        }
+
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fboId)
+        GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, textureId, 0)
+        
+        captureBuffer?.rewind()
+        // The texture height is 386 (192 top + 2 gap + 192 bottom). If 0,0 gave top screen, 194 gives bottom screen.
+        GLES30.glReadPixels(0, 194, width, height, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, captureBuffer)
+        
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+
+        captureBuffer?.rewind()
+        captureBitmap?.copyPixelsFromBuffer(captureBuffer!!)
+        captureBitmap?.let { dualDeviceManager?.sendFrame(it) }
     }
 
     private fun renderBackground() {

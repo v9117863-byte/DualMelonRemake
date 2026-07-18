@@ -1,5 +1,5 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <string name="app_name">melonDS</string>
+    <string name="app_name">DualMelon</string>
 
     <string name="ok">OK</string>
     <string name="yes">Yes</string>
@@ -642,4 +642,10 @@
     <string name="multiplayer_error_discovery_failed">Discovery failed</string>
     <string name="multiplayer_error_lan_init_failed">Failed to initialize LAN session</string>
     <string name="multiplayer_error_permission_denied">Required permissions not granted</string>
+    <string name="dual_device">Dual Device</string>
+    <string name="dual_device_mode">Dual Device Mode</string>
+    <string name="dual_device_display_mode">Display Mode (Secondary Device)</string>
+    <string name="test_connection">Test Connection</string>
+    <string name="enable_turbo_mode">Turbo Mode</string>
+    <string name="enable_turbo_mode_summary">Enforces high performance: Software 3D, Auto frameskip, None audio interpolation, pins emulation threads to performance CPU cores, and forces maximum CPU clock speed.</string>
 </resources>
