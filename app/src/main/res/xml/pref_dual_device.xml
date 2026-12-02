@@ -1,14 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
-    
+
     <ListPreference
         android:key="dual_device_mode"
         android:title="Dual Device Mode"
-        android:summary="Split top and bottom screens between two devices over Wi-Fi"
+        android:summary="Main device streams the top screen; secondary device shows the bottom screen and sends touch input."
         android:entries="@array/dual_device_mode_entries"
         android:entryValues="@array/dual_device_mode_values"
         android:defaultValue="OFF" />
+
+    <ListPreference
+        android:key="dual_device_transport"
+        android:title="Connection Type"
+        android:summary="Wi-Fi is faster. Bluetooth uses reduced frame rate and image quality. Pair both phones in Android Bluetooth settings first."
+        android:entries="@array/dual_device_transport_entries"
+        android:entryValues="@array/dual_device_transport_values"
+        android:defaultValue="WIFI" />
 
     <ListPreference
         android:key="dual_device_display_mode"
@@ -21,7 +29,7 @@
     <Preference
         android:key="dual_device_test_connection"
         android:title="Test Connection"
-        android:summary="Click to test connection with the other device based on the selected mode"
+        android:summary="For Bluetooth, first pair the two phones in Android Settings."
         app:icon="@drawable/ic_link" />
 
     <SwitchPreference
@@ -30,5 +38,4 @@
         android:summary="@string/enable_turbo_mode_summary"
         app:iconSpaceReserved="false"
         android:defaultValue="false" />
-
 </PreferenceScreen>
