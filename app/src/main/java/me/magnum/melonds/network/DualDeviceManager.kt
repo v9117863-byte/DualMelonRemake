@@ -206,7 +206,6 @@ class DualDeviceManager(
                         for (device in peers) {
                             if (!isRunning) break
                             try {
-                                adapter.cancelDiscovery()
                                 val socket = device.createRfcommSocketToServiceRecord(SERVICE_UUID)
                                 socket.connect()
                                 bluetoothSocket = socket
