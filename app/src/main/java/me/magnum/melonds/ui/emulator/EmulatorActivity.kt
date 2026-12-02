@@ -454,8 +454,11 @@ class EmulatorActivity : AppCompatActivity() {
                 viewModel.runtimeRendererConfiguration.collectLatest { config ->
                     if (config != null) {
                         if (dualDeviceManager == null && config.dualDeviceMode != DualDeviceMode.OFF) {
+                            val dualPrefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this@EmulatorActivity)
+                            val dualTransport = dualPrefs.getString("dual_device_transport", "WIFI") ?: "WIFI"
                             dualDeviceManager = DualDeviceManager(
                                 mode = config.dualDeviceMode,
+                                transport = dualTransport,
                                 onFrameReceived = { frame ->
                                     mainScreenRenderer.updateClientFrame(frame)
                                 },
@@ -464,7 +467,12 @@ class EmulatorActivity : AppCompatActivity() {
                                     Toast.makeText(this@EmulatorActivity, status, Toast.LENGTH_SHORT).show()
                                 }
                             )
-                            dualDeviceManager?.start()
+                            if (dualTransport == "BLUETOOTH" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                                checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                requestPermissions(arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT), 6421)
+                            } else {
+                                dualDeviceManager?.start()
+                            }
                             mainScreenRenderer.setDualDeviceManager(dualDeviceManager)
                             melonTouchHandler.setDualDeviceManager(dualDeviceManager, config.dualDeviceMode)
                             
@@ -1091,6 +1099,19 @@ class EmulatorActivity : AppCompatActivity() {
             Orientation.LANDSCAPE
         }
         viewModel.setSystemOrientation(orientation)
+    }
+
+    @Deprecated("Deprecated in Android API")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 6421) {
+            if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                dualDeviceManager?.start()
+            } else {
+                Toast.makeText(this, "Bluetooth permission is required for dual-phone Bluetooth mode.", Toast.LENGTH_LONG).show()
+                dualDeviceManager?.stop()
+            }
+        }
     }
 
     override fun onPause() {
