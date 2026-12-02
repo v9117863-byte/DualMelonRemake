@@ -133,4 +133,13 @@
     <item>FIT_CENTER</item>
     <item>STRETCH</item>
 </string-array>
+
+    <string-array name="dual_device_transport_entries">
+        <item>Wi-Fi (recommended)</item>
+        <item>Bluetooth Classic (paired phones)</item>
+    </string-array>
+    <string-array name="dual_device_transport_values">
+        <item>WIFI</item>
+        <item>BLUETOOTH</item>
+    </string-array>
 </resources>
