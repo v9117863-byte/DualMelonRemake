@@ -2,13 +2,16 @@ package me.magnum.melonds.network
 
 import android.graphics.Bitmap
 import android.util.Log
+import android.os.SystemClock
 import kotlinx.coroutines.*
+import kotlinx.coroutines.isActive
 import me.magnum.melonds.MelonEmulator
 import me.magnum.melonds.domain.model.DualDeviceMode
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.net.*
+import java.util.concurrent.atomic.AtomicBoolean
 import java.nio.ByteBuffer
 
 class DualDeviceManager(
@@ -23,10 +26,14 @@ class DualDeviceManager(
 
     private var serverSocket: ServerSocket? = null
     private var clientSocket: Socket? = null
+    @Volatile private var frameOutput: DataOutputStream? = null
+    private val outputLock = Any()
+    private val frameSendInProgress = AtomicBoolean(false)
+    @Volatile private var lastFrameSentAt = 0L
     private var inputSocket: DatagramSocket? = null
     private var discoverySocket: DatagramSocket? = null
 
-    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private var scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var isRunning = false
 
     private var targetAddress: InetAddress? = null
@@ -42,6 +49,7 @@ class DualDeviceManager(
 
     fun start() {
         if (isRunning) return
+        if (!scope.isActive) scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
         isRunning = true
         Log.d(TAG, "Starting DualDeviceManager in mode: $mode")
 
@@ -86,7 +94,10 @@ class DualDeviceManager(
                 serverSocket = ServerSocket(DATA_PORT)
                 while (isRunning) {
                     val socket = serverSocket?.accept() ?: break
+                    socket.tcpNoDelay = true
+                    socket.keepAlive = true
                     clientSocket = socket
+                    frameOutput = DataOutputStream(socket.getOutputStream())
                     isConnected = true
                     Log.d(TAG, "Client connected for data")
                     
@@ -99,6 +110,7 @@ class DualDeviceManager(
                         if (isRunning) Log.e(TAG, "Data connection dropped", e)
                     } finally {
                         isConnected = false
+                        frameOutput = null
                         clientSocket?.close()
                     }
                 }
@@ -179,10 +191,13 @@ class DualDeviceManager(
                     while (isRunning) {
                         try {
                             clientSocket = Socket(addr, DATA_PORT)
+                            clientSocket?.tcpNoDelay = true
+                            clientSocket?.keepAlive = true
                             isConnected = true
                             val input = DataInputStream(clientSocket?.getInputStream())
                             while (isRunning) {
                                 val size = input.readInt()
+                                if (size !in 1..(512 * 1024)) throw java.io.IOException("Invalid frame size: $size")
                                 val data = ByteArray(size)
                                 input.readFully(data)
                                 val bitmap = android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size)
@@ -203,20 +218,33 @@ class DualDeviceManager(
     }
 
     fun sendFrame(bitmap: Bitmap) {
-        if (mode != DualDeviceMode.MAIN || clientSocket == null || !clientSocket!!.isConnected) return
+        if (mode != DualDeviceMode.MAIN || !isRunning || !isConnected) return
+        val now = SystemClock.elapsedRealtime()
+        // Do not queue JPEG encodes when the receiver is slower than the emulator.
+        if (now - lastFrameSentAt < 33L || !frameSendInProgress.compareAndSet(false, true)) return
+        lastFrameSentAt = now
 
         scope.launch {
             try {
-                val stream = ByteArrayOutputStream()
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 70, stream)
+                val output = frameOutput ?: return@launch
+                val stream = ByteArrayOutputStream(32 * 1024)
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 65, stream)) return@launch
                 val data = stream.toByteArray()
-                val output = DataOutputStream(clientSocket?.getOutputStream())
-                output.writeInt(data.size)
-                output.write(data)
-                output.flush()
+                if (data.isEmpty() || data.size > 512 * 1024) return@launch
+                synchronized(outputLock) {
+                    if (frameOutput !== output || !isRunning) return@synchronized
+                    output.writeInt(data.size)
+                    output.write(data)
+                    output.flush()
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "Error sending frame", e)
+                try { clientSocket?.close() } catch (_: Exception) {}
+                frameOutput = null
                 clientSocket = null
+                isConnected = false
+            } finally {
+                frameSendInProgress.set(false)
             }
         }
     }
@@ -260,6 +288,7 @@ class DualDeviceManager(
         scope.cancel()
         try { serverSocket?.close() } catch (e: Exception) {}
         try { clientSocket?.close() } catch (e: Exception) {}
+        frameOutput = null
         try { discoverySocket?.close() } catch (e: Exception) {}
         try { inputSocket?.close() } catch (e: Exception) {}
         serverSocket = null
