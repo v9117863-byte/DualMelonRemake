@@ -23,6 +23,16 @@ class DualDevicePreferencesFragment : BasePreferenceFragment(), PreferenceFragme
         testConnectionPref?.setOnPreferenceClickListener {
             val modeStr = preferenceManager.sharedPreferences?.getString("dual_device_mode", "OFF") ?: "OFF"
             val mode = try { DualDeviceMode.valueOf(modeStr) } catch (e: Exception) { DualDeviceMode.OFF }
+            val transport = preferenceManager.sharedPreferences?.getString("dual_device_transport", "WIFI") ?: "WIFI"
+
+            if (transport == "BLUETOOTH") {
+                Toast.makeText(
+                    context,
+                    "Bluetooth: pair both phones in Android Settings, launch this device as MAIN, then launch the other as SECONDARY.",
+                    Toast.LENGTH_LONG
+                ).show()
+                return@setOnPreferenceClickListener true
+            }
 
             when (mode) {
                 DualDeviceMode.MAIN -> testAsServer()
